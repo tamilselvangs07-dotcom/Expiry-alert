@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: expiry-alert
+    runtime: node
+    plan: 0.5c-512mb
+    region: singapore
+    rootDir: frontend/src/Codex/Expiry_Alert
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: expiry-alert-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: FRONTEND_URL
+        value: https://expiry-alert.onrender.com
+
+databases:
+  - name: expiry-alert-db
+    databaseName: expiry_alert
+    user: expiry_alert
+    plan: 0.1c-256mb
+    region: singapore
+    postgresMajorVersion: "17"

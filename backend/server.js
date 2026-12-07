@@ -1,0 +1,33 @@
+import dotenv from 'dotenv';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+const here=dirname(fileURLToPath(import.meta.url));
+dotenv.config({path:resolve(here,'../.env')});
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { pool } from './config/db.js';
+import api from './routes/api.js';
+import { startExpiryReminders } from './jobs/expiryReminders.js';
+const app=express();
+app.use(helmet());app.use(cors({origin:process.env.FRONTEND_URL||'http://localhost:5174'}));app.use(express.json({limit:'2mb'}));
+app.use('/api/auth',rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:true,legacyHeaders:false}));
+app.get('/api/health',async(_req,res)=>{try{await pool.query('SELECT 1');res.json({status:'ok',database:'connected'});}catch{res.status(503).json({status:'error',database:'unavailable'});}});
+app.use('/api',api);
+app.use('/api',(req,res)=>res.status(404).json({error:`API route not found: ${req.method} ${req.path}`}));
+const webRoot=resolve(here,'../frontend/dist');
+app.use(express.static(webRoot,{index:false}));
+app.get('*',(req,res,next)=>{if(req.path.startsWith('/api/'))return next();res.sendFile(resolve(webRoot,'index.html'),error=>{if(error)next(error);});});
+app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==='production'?'Something went wrong.':'Request failed. Check the server configuration and try again.'});});
+const port=Number(process.env.PORT)||4000;
+async function start(){
+  await pool.query('SELECT 1');
+  const schema=await readFile(resolve(here,'../database/schema.sql'),'utf8');
+  await pool.query(schema);
+  console.log('PostgreSQL connected and schema is ready');
+  startExpiryReminders();
+  app.listen(port,'0.0.0.0',()=>console.log(`Expiry Alert listening on ${port}`));
+}
+start().catch(error=>{console.error('Expiry Alert could not start:',error.message);process.exit(1);});
